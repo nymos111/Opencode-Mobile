@@ -1,0 +1,32 @@
+{
+  "name": "opencode-pad",
+  "version": "1.4.0",
+  "description": "Zero-dependency PWA launcher for OpenCode with Termux/Android companion",
+  "license": "MIT",
+  "bin": {
+    "opencode-pad": "./server.mjs"
+  },
+  "files": [
+    "server.mjs",
+    "start.sh",
+    "ensure-pad.sh",
+    "install-termux.sh",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test",
+    "check": "node --check server.mjs && bash -n start.sh ensure-pad.sh install-termux.sh android/build-apk.sh"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "opencode",
+    "pwa",
+    "launcher",
+    "termux",
+    "android"
+  ]
+}

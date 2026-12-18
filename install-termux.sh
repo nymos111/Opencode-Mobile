@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+# Устанавливает интеграцию OpenCode Pad в Termux:
+#   - ярлык Termux:Widget (открывает лаунчер в браузере);
+#   - фоновую задачу Termux:Widget (поднимает сервер без браузера);
+#   - команду `opencode-pad` в ~/.local/bin;
+#   - универсальный хук ~/.local/bin/opencode-pad-android для APK;
+#   - обработчик ~/bin/termux-url-opener для триггера из APK;
+#   - по желанию автозапуск сервера при загрузке (--boot).
+#
+# Использование:
+#   ./install-termux.sh                     # нативный Termux (node + opencode в нём)
+#   ./install-termux.sh --boot              # + автозапуск при загрузке
+#   ./install-termux.sh --proot ubuntu --proot-dir /root/opencode-pad
+#   ./install-termux.sh --proot ubuntu --proot-dir /root/opencode-pad --boot
+#
+# Для --proot предполагается, что проект уже склонирован внутри proot-дистрибутива
+# по пути --proot-dir (по умолчанию /root/opencode-pad), а в Termux установлены
+# proot-distro и этот дистрибутив.
+set -euo pipefail
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HOME_DIR="${HOME:?HOME не задан}"
+SHORTCUTS="$HOME_DIR/.shortcuts"
+TASKS="$SHORTCUTS/tasks"
+BIN_DIR="$HOME_DIR/.local/bin"
+BOOT_DIR="$HOME_DIR/.termux/boot"
+TERMUX_URL_BIN="$HOME_DIR/bin"
+
+BOOT=0
+PROOT_DISTRO=""
+PROOT_DIR=""
+PROOT_DIR_SET=0
+
+usage() {
+  cat <<'EOF'
+Устанавливает интеграцию OpenCode Pad в Termux:
+  - ярлык Termux:Widget (открывает лаунчер в браузере);
+  - фоновую задачу Termux:Widget (поднимает сервер без браузера);
+  - команду `opencode-pad` в ~/.local/bin;
+  - универсальный хук ~/.local/bin/opencode-pad-android для APK;
+  - обработчик ~/bin/termux-url-opener для триггера из APK;
+  - по желанию автозапуск сервера при загрузке (--boot).
+
+Использование:
+  ./install-termux.sh
+  ./install-termux.sh --boot
+  ./install-termux.sh --proot ubuntu --proot-dir /root/opencode-pad
+  ./install-termux.sh --proot ubuntu --proot-dir /root/opencode-pad --boot
+EOF
+}
+
+die() { echo "Ошибка: $*" >&2; exit 1; }
+quote() { printf '%q' "$1"; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --boot) BOOT=1 ;;
+    --proot)
+      [ $# -ge 2 ] || die "--proot требует имя дистрибутива"
+      PROOT_DISTRO="$2"
+      shift
+      ;;
+    --proot-dir)
+      [ $# -ge 2 ] || die "--proot-dir требует путь"
+      PROOT_DIR="$2"
+      PROOT_DIR_SET=1
+      shift
+      ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "неизвестный аргумент: $1 (см. --help)" ;;
+  esac
+  shift
+done
+
+if [ -n "$PROOT_DIR" ] && [ -z "$PROOT_DISTRO" ]; then
+  die "--proot-dir используется только вместе с --proot"
+fi
+if [ -n "$PROOT_DISTRO" ]; then
+  PROOT_DIR="${PROOT_DIR:-/root/opencode-pad}"
+  echo "Режим proot: дистрибутив «$PROOT_DISTRO», проект внутри него: $PROOT_DIR"
+fi
+
+if [ ! -d /data/data/com.termux/files/usr ]; then
+  echo "Предупреждение: это не Termux. Скрипт всё равно создаст файлы в $HOME_DIR." >&2
+fi
+
+chmod +x "$DIR/start.sh" "$DIR/ensure-pad.sh" 2>/dev/null || true
+
+mkdir -p "$SHORTCUTS" "$TASKS" "$BIN_DIR" "$TERMUX_URL_BIN"
+
+# shebang для скриптов, которые Termux запускает напрямую (без proot)
+TERMUX_BASH="${PREFIX:-/data/data/com.termux/files/usr}/bin/bash"
+[ -x "$TERMUX_BASH" ] || TERMUX_BASH="/usr/bin/env bash"
+
+# ---------- Ярлык Termux:Widget (открывает браузер) ----------
+{
+  printf '#!%s\n' "$TERMUX_BASH"
+  printf '# Ярлык OpenCode Pad (создан install-termux.sh)\n'
+  printf 'exec %s/start.sh\n' "$(quote "$DIR")"
+} >"$SHORTCUTS/OpenCode Pad.sh"
+chmod +x "$SHORTCUTS/OpenCode Pad.sh"
+echo "✓ Ярлык: $SHORTCUTS/OpenCode Pad.sh"
+
+# ---------- Фоновая задача Termux:Widget (без браузера) ----------
+{
+  printf '#!%s\n' "$TERMUX_BASH"
+  printf '# Фоновый запуск сервера OpenCode Pad (создан install-termux.sh)\n'
+  if [ -n "$PROOT_DISTRO" ]; then
+    printf 'exec "$HOME/.local/bin/opencode-pad-android"\n'
+  else
+    printf 'exec %s/ensure-pad.sh\n' "$(quote "$DIR")"
+  fi
+} >"$TASKS/opencode-pad.sh"
+chmod +x "$TASKS/opencode-pad.sh"
+echo "✓ Фоновая задача: $TASKS/opencode-pad.sh"
+
+# ---------- Команда opencode-pad ----------
+ln -sf "$DIR/start.sh" "$BIN_DIR/opencode-pad"
+TERMUX_BIN_DIR="${PREFIX:-/data/data/com.termux/files/usr}/bin"
+if [ -d "$TERMUX_BIN_DIR" ] && [ -w "$TERMUX_BIN_DIR" ]; then
+  ln -sf "$DIR/start.sh" "$TERMUX_BIN_DIR/opencode-pad"
+  echo "✓ Команда: opencode-pad ($TERMUX_BIN_DIR/opencode-pad)"
+else
+  echo "✓ Команда: opencode-pad ($BIN_DIR/opencode-pad)"
+  case ":${PATH:-}:" in
+    *":$BIN_DIR:"*) ;;
+    *) echo "  (добавь $BIN_DIR в PATH, если команда не находится)" ;;
+  esac
+fi
+
+# ---------- Универсальный хук для APK ----------
+# APK вызывает только этот файл, поэтому ему всё равно, где установлен проект:
+# в самом Termux, в proot-дистрибутиве или в другом месте.
+HOOK="$BIN_DIR/opencode-pad-android"
+{
+  printf '#!%s\n' "$TERMUX_BASH"
+  printf '# Managed by OpenCode Pad install-termux.sh\n'
+  printf 'export PATH="%s/bin:$HOME/.local/bin:$PATH"\n' "${PREFIX:-/data/data/com.termux/files/usr}"
+  printf 'export PAD_PORT="${PAD_PORT:-4719}"\n'
+  printf 'export PAD_FOREGROUND=1\n'
+  if [ -n "$PROOT_DISTRO" ]; then
+    printf 'if ! command -v proot-distro >/dev/null 2>&1; then\n'
+    printf '  echo "proot-distro не найден. Установи: pkg install proot-distro" >&2\n'
+    printf '  exit 127\n'
+    printf 'fi\n'
+    printf 'exec proot-distro login %s -- env PAD_PORT="${PAD_PORT:-4719}" PAD_FOREGROUND=1 bash -lc %s _ %s\n' \
+      "$(quote "$PROOT_DISTRO")" \
+      "'cd \"\$1\" && exec \"\$1/ensure-pad.sh\"'" \
+      "$(quote "$PROOT_DIR")"
+  else
+    printf 'cd %s || exit 1\n' "$(quote "$DIR")"
+    printf 'exec %s/ensure-pad.sh\n' "$(quote "$DIR")"
+  fi
+} >"$HOOK"
+chmod +x "$HOOK"
+echo "✓ Хук для APK: $HOOK"
+if [ -n "$PROOT_DISTRO" ]; then
+  echo "  → запускает ensure-pad.sh внутри proot «$PROOT_DISTRO»: $PROOT_DIR"
+else
+  echo "  → запускает ensure-pad.sh напрямую в Termux: $DIR"
+fi
+
+# ---------- termux-url-opener для триггера https://opencode.pad/start ----------
+URL_OPENER="$TERMUX_URL_BIN/termux-url-opener"
+PREV_OPENER="$BIN_DIR/termux-url-opener.previous"
+PREV_REF=""
+if [ -f "$URL_OPENER" ] && ! grep -q 'Managed by OpenCode Pad' "$URL_OPENER" 2>/dev/null; then
+  cp "$URL_OPENER" "$PREV_OPENER"
+  chmod +x "$PREV_OPENER" 2>/dev/null || true
+  PREV_REF="$PREV_OPENER"
+  echo "✓ Прежний termux-url-opener сохранён: $PREV_OPENER"
+elif [ -f "$PREV_OPENER" ]; then
+  PREV_REF="$PREV_OPENER"
+fi
+{
+  printf '#!%s\n' "$TERMUX_BASH"
+  printf '# Managed by OpenCode Pad install-termux.sh\n'
+  printf 'HOOK="$HOME/.local/bin/opencode-pad-android"\n'
+  printf 'RUN_LOG="$HOME/opencode-pad-run.log"\n'
+  printf 'APP_COMPONENT="${PAD_APP_COMPONENT:-ai.opencode.pad/.MainActivity}"\n'
+  printf 'case "${1:-}" in\n'
+  printf '  https://opencode.pad/start*)\n'
+  printf '    mkdir -p "$HOME"\n'
+  printf '    echo "=== $(date) start (url trigger) ===" >>"$RUN_LOG"\n'
+  printf '    nohup "$HOOK" >>"$RUN_LOG" 2>&1 </dev/null &\n'
+  printf '    # Вернуть пользователя в приложение, если система разрешает.\n'
+  printf '    ( sleep 1; command -v am >/dev/null 2>&1 && am start -n "$APP_COMPONENT" >/dev/null 2>&1 || true ) >/dev/null 2>&1 &\n'
+  printf '    exit 0\n'
+  printf '    ;;\n'
+  printf 'esac\n'
+  if [ -n "$PREV_REF" ]; then
+    printf 'if [ -x %s ]; then exec %s "$@"; fi\n' "$(quote "$PREV_REF")" "$(quote "$PREV_REF")"
+  fi
+  printf 'exit 0\n'
+} >"$URL_OPENER"
+chmod +x "$URL_OPENER"
+echo "✓ Обработчик ссылок: $URL_OPENER"
+
+# ---------- Автозапуск при загрузке ----------
+if [ "$BOOT" = "1" ]; then
+  mkdir -p "$BOOT_DIR"
+  BOOT_SCRIPT="$BOOT_DIR/opencode-pad.sh"
+  {
+    printf '#!%s\n' "$TERMUX_BASH"
+    printf '# Автозапуск OpenCode Pad после перезагрузки (Termux:Boot или встроенный boot Play-сборки).\n'
+    printf 'termux-wake-lock >/dev/null 2>&1 || true\n'
+    printf 'nohup "$HOME/.local/bin/opencode-pad-android" >>"$HOME/opencode-pad-run.log" 2>&1 </dev/null &\n'
+  } >"$BOOT_SCRIPT"
+  chmod +x "$BOOT_SCRIPT"
+  echo "✓ Автозапуск: $BOOT_SCRIPT"
+fi
+
+echo
+echo "Готово. Дальше:"
+echo "  1. Запусти сервер:  opencode-pad  (или $BIN_DIR/opencode-pad)"
+echo "  2. Открой в браузере: http://127.0.0.1:4719/"
+echo "  3. В меню браузера выбери «Установить приложение» / «На главный экран»."
+if [ "$BOOT" != "1" ]; then
+  echo "  Автозапуск после перезагрузки: ./install-termux.sh --boot"
+fi

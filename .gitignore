@@ -1,0 +1,29 @@
+# Зависимости
+node_modules/
+
+# Логи и временные файлы
+*.log
+*.pid
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Сборка Android
+android/build/
+android/app/build/
+android/.gradle/
+android/local.properties
+android/OpenCodePad-*.apk
+android/OpenCodePad-*.apk.idsig
+android/*.apk
+android/*.idsig
+
+# Локальные SDK-бинарники и ключи подписи не коммитим
+android/sdk/
+android/debug.keystore
+*.jks
+*.keystore
+
+# Результаты тестов / покрытие
+coverage/
+.nyc_output/
