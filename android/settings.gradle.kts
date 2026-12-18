@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OpenCodePad"
+rootProject.name = "OpenCodeMobile"
 include(":app")

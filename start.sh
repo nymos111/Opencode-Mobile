@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OpenCode Pad launcher.
+# OpenCode Mobile launcher.
 #   ./start.sh          start the pad server (background) and open it
 #   ./start.sh --once   skip the server: pair and open OpenCode directly
 #   ./start.sh --stop   stop the pad server

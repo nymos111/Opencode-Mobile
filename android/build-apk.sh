@@ -113,14 +113,14 @@ echo "== align + sign =="
 if [ ! -f "$KEYSTORE" ]; then
   "$KEYTOOL" -genkeypair -keystore "$KEYSTORE" -alias androiddebugkey \
     -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=OpenCode Pad Debug, O=Android, C=US" >/dev/null 2>&1
+    -dname "CN=OpenCode Mobile Debug, O=Android, C=US" >/dev/null 2>&1
 fi
 
 "$APKSIGNER" sign \
   --ks "$KEYSTORE" --ks-key-alias androiddebugkey \
   --ks-pass pass:android --key-pass pass:android \
-  --out "$HERE/OpenCodePad-$VERSION.apk" "$OUT/aligned.apk"
+  --out "$HERE/OpenCodeMobile-$VERSION.apk" "$OUT/aligned.apk"
 
-"$APKSIGNER" verify "$HERE/OpenCodePad-$VERSION.apk"
+"$APKSIGNER" verify "$HERE/OpenCodeMobile-$VERSION.apk"
 echo
-echo "Готово: $HERE/OpenCodePad-$VERSION.apk"
+echo "Готово: $HERE/OpenCodeMobile-$VERSION.apk"

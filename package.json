@@ -1,9 +1,10 @@
 {
-  "name": "opencode-pad",
+  "name": "opencode-mobile",
   "version": "1.4.0",
   "description": "Zero-dependency PWA launcher for OpenCode with Termux/Android companion",
   "license": "MIT",
   "bin": {
+    "opencode-mobile": "./server.mjs",
     "opencode-pad": "./server.mjs"
   },
   "files": [

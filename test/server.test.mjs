@@ -65,7 +65,7 @@ test("server serves launcher, PWA assets and API", async (t) => {
   }
 
   const info = await (await fetch(`${base}/api/info`)).json();
-  assert.equal(info.name, "opencode-pad");
+  assert.equal(info.name, "opencode-mobile");
   assert.equal(info.version, PKG.version.replace(/\.0$/, ""));
   assert.equal(info.dir, ROOT);
 
@@ -73,7 +73,7 @@ test("server serves launcher, PWA assets and API", async (t) => {
   assert.equal(pageRes.status, 200);
   assert.match(pageRes.headers.get("content-type"), /text\/html/);
   const page = await pageRes.text();
-  assert.match(page, /<title>OpenCode Pad<\/title>/);
+  assert.match(page, /<title>OpenCode Mobile<\/title>/);
 
   const etag = pageRes.headers.get("etag");
   assert.ok(etag);
@@ -83,7 +83,7 @@ test("server serves launcher, PWA assets and API", async (t) => {
   const manifestRes = await fetch(`${base}/manifest.webmanifest`);
   assert.equal(manifestRes.status, 200);
   const manifest = await manifestRes.json();
-  assert.equal(manifest.name, "OpenCode Pad");
+  assert.equal(manifest.name, "OpenCode Mobile");
 
   const swRes = await fetch(`${base}/sw.js`);
   assert.equal(swRes.status, 200);

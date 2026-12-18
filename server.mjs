@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// OpenCode Pad — tiny zero-dependency launcher/PWA for OpenCode.
+// OpenCode Mobile — tiny zero-dependency launcher/PWA for OpenCode.
 // Starts the OpenCode service when needed, mints a pair link and opens the web app.
 //
 // Оптимизировано в 1.3–1.4:
@@ -83,7 +83,7 @@ function httpJson(url, headers, timeout = 900) {
         method: "GET",
         headers: {
           accept: "application/json",
-          "user-agent": `opencode-pad/${VERSION}`,
+          "user-agent": `opencode-mobile/${VERSION}`,
           ...headers,
         },
         timeout,
@@ -345,8 +345,8 @@ const ICONS = { 192: makeIcon(192), 512: makeIcon(512) };
 // ---------- PWA assets ----------
 
 const MANIFEST = JSON.stringify({
-  name: "OpenCode Pad",
-  short_name: "OC Pad",
+  name: "OpenCode Mobile",
+  short_name: "OpenCode Mobile",
   description: "Лаунчер OpenCode",
   start_url: "/",
   scope: "/",
@@ -375,7 +375,7 @@ const PAGE = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>OpenCode Pad</title>
+<title>OpenCode Mobile</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0b1020">
 <meta name="mobile-web-app-capable" content="yes">
@@ -430,7 +430,7 @@ details p,details ol{font-size:13px;color:var(--mut);padding-left:18px}
   <header>
     <img src="/icon-192.png" alt="">
     <div>
-      <h1>OpenCode Pad</h1>
+      <h1>OpenCode Mobile</h1>
       <div class="sub">Запуск OpenCode в один тап</div>
     </div>
   </header>
@@ -630,7 +630,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "GET" && p === "/api/info") {
       return json(res, 200, {
-        name: "opencode-pad",
+        name: "opencode-mobile",
         version: VERSION,
         dir: DIR,
         host: HOST,
@@ -664,7 +664,7 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
 }
 
 server.listen(PORT, HOST, () => {
-  console.log(`OpenCode Pad: http://${HOST === "0.0.0.0" ? "127.0.0.1" : HOST}:${PORT}`);
+  console.log(`OpenCode Mobile: http://${HOST === "0.0.0.0" ? "127.0.0.1" : HOST}:${PORT}`);
   console.log(`Папка: ${DIR}`);
   console.log(`Сервис OpenCode: ${BIN}`);
 });

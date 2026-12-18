@@ -1,4 +1,4 @@
-# OpenCode Pad
+# OpenCode Mobile
 
 Маленький локальный лаунчер-приложение (PWA) для [OpenCode](https://opencode.ai):
 один тап по иконке — сервис OpenCode запускается сам, открывается веб-интерфейс.
@@ -103,17 +103,17 @@ pkg update && pkg install nodejs
 
 cd ~/opencode-pad   # папка с проектом
 chmod +x start.sh ensure-pad.sh install-termux.sh
-./install-termux.sh          # ярлыки, команда opencode-pad, хук для APK
+./install-termux.sh          # ярлыки, команда opencode-mobile, хук для APK
 # или
 ./install-termux.sh --boot   # + автозапуск после перезагрузки
 ```
 
 Установщик создаёт:
 
-- `~/.local/bin/opencode-pad` (и `$PREFIX/bin/opencode-pad` в Termux) — команда
-  `opencode-pad`, запускающая `start.sh`;
+- `~/.local/bin/opencode-mobile` и `opencode-pad` (и `$PREFIX/bin/...` в Termux) —
+  команды, запускающие `start.sh` (`opencode-pad` оставлена для совместимости);
 - `~/.local/bin/opencode-pad-android` — универсальный хук для APK;
-- `~/.shortcuts/OpenCode Pad.sh` — ярлык Termux:Widget (открывает браузер);
+- `~/.shortcuts/OpenCode Mobile.sh` — ярлык Termux:Widget (открывает браузер);
 - `~/.shortcuts/tasks/opencode-pad.sh` — фоновая задача Termux:Widget;
 - `~/bin/termux-url-opener` — обработчик триггера `https://opencode.pad/start`
   из APK (существующий файл сохраняется в `~/.local/bin/termux-url-opener.previous`);
@@ -185,7 +185,7 @@ gradle :app:assembleDebug     # или :app:assembleRelease
 ```bash
 cd android
 ./build-apk.sh
-# результат: android/OpenCodePad-1.4.apk
+# результат: android/OpenCodeMobile-1.4.apk
 ```
 
 Скрипту нужны `aapt`, `apksigner`, `zipalign`, `zip`, `javac`, `java`,
@@ -239,7 +239,7 @@ MIT — см. [LICENSE](LICENSE).
 
 ## English summary
 
-**OpenCode Pad** is a tiny zero-dependency Node.js PWA launcher for OpenCode.
+**OpenCode Mobile** is a tiny zero-dependency Node.js PWA launcher for OpenCode.
 It serves a local page (default `http://127.0.0.1:4719/`), starts the OpenCode
 service if needed, mints a pair link and opens the web UI. It works on Linux,
 macOS, Windows (via `node server.mjs`), Termux, and Android via an optional

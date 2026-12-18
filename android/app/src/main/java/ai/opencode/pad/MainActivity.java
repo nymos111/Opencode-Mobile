@@ -35,7 +35,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Тонкая WebView-обёртка вокруг локального лаунчера OpenCode Pad.
+ * Тонкая WebView-обёртка вокруг локального лаунчера OpenCode Mobile.
  *
  * Если лаунчер не запущен — просит Termux поднять сервер через универсальный
  * хук ~/.local/bin/opencode-pad-android (его создаёт install-termux.sh) и затем
@@ -139,7 +139,7 @@ public class MainActivity extends Activity {
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        s.setUserAgentString(s.getUserAgentString() + " OpenCodePad/1.4");
+        s.setUserAgentString(s.getUserAgentString() + " OpenCodeMobile/1.4");
 
         web.addJavascriptInterface(new Bridge(), "Pad");
         web.setWebViewClient(new WebViewClient() {
@@ -308,7 +308,7 @@ public class MainActivity extends Activity {
                 "{ echo \"=== $(date) start ===\"; " +
                 "if [ -f \"$HOME/.local/bin/opencode-pad-android\" ]; then " +
                 "exec " + BASH + " \"$HOME/.local/bin/opencode-pad-android\"; " +
-                "else echo \"Хук OpenCode Pad не установлен. Запусти ./install-termux.sh в Termux.\"; exit 127; fi; } " +
+                "else echo \"Хук OpenCode Mobile не установлен. Запусти ./install-termux.sh в Termux.\"; exit 127; fi; } " +
                 ">> " + RUN_LOG + " 2>&1"
         });
         i.putExtra("com.termux.RUN_COMMAND_WORKDIR", TERMUX_HOME);
@@ -346,7 +346,7 @@ public class MainActivity extends Activity {
         if (hasRunCommand()) {
             if (checkSelfPermission(TERMUX_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
                 log("Termux (F-Droid): запрашиваю разрешение RUN_COMMAND");
-                status("Разреши OpenCode Pad запускать команды в Termux");
+                status("Разреши OpenCode Mobile запускать команды в Termux");
                 try {
                     requestPermissions(new String[]{TERMUX_PERMISSION}, REQ_RUN_CMD);
                 } catch (Throwable e) {
@@ -398,7 +398,7 @@ public class MainActivity extends Activity {
         if (loadedPad || checking) return;
         if (attempts > MAX_ATTEMPTS) {
             log("Сервер не ответил за отведённое время");
-            log("Хук OpenCode Pad не установлен: запусти ./install-termux.sh в Termux");
+            log("Хук OpenCode Mobile не установлен: запусти ./install-termux.sh в Termux");
             log("Проверь в Termux: cat ~/opencode-pad-run.log");
             log("Или запусти вручную: " + MANUAL_CMD);
             status("Сервер не отвечает — проверь лог в Termux");
@@ -528,7 +528,7 @@ public class MainActivity extends Activity {
                     try {
                         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                         if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("OpenCode Pad", MANUAL_CMD));
+                            cm.setPrimaryClip(ClipData.newPlainText("OpenCode Mobile", MANUAL_CMD));
                             toast("Команда скопирована — вставь её в Termux");
                         }
                     } catch (Throwable e) {

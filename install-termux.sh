@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Устанавливает интеграцию OpenCode Pad в Termux:
+# Устанавливает интеграцию OpenCode Mobile в Termux:
 #   - ярлык Termux:Widget (открывает лаунчер в браузере);
 #   - фоновую задачу Termux:Widget (поднимает сервер без браузера);
-#   - команду `opencode-pad` в ~/.local/bin;
+#   - команды `opencode-mobile` и `opencode-pad` в ~/.local/bin;
 #   - универсальный хук ~/.local/bin/opencode-pad-android для APK;
 #   - обработчик ~/bin/termux-url-opener для триггера из APK;
 #   - по желанию автозапуск сервера при загрузке (--boot).
@@ -33,10 +33,10 @@ PROOT_DIR_SET=0
 
 usage() {
   cat <<'EOF'
-Устанавливает интеграцию OpenCode Pad в Termux:
+Устанавливает интеграцию OpenCode Mobile в Termux:
   - ярлык Termux:Widget (открывает лаунчер в браузере);
   - фоновую задачу Termux:Widget (поднимает сервер без браузера);
-  - команду `opencode-pad` в ~/.local/bin;
+  - команды `opencode-mobile` и `opencode-pad` в ~/.local/bin;
   - универсальный хук ~/.local/bin/opencode-pad-android для APK;
   - обработчик ~/bin/termux-url-opener для триггера из APK;
   - по желанию автозапуск сервера при загрузке (--boot).
@@ -95,16 +95,20 @@ TERMUX_BASH="${PREFIX:-/data/data/com.termux/files/usr}/bin/bash"
 # ---------- Ярлык Termux:Widget (открывает браузер) ----------
 {
   printf '#!%s\n' "$TERMUX_BASH"
-  printf '# Ярлык OpenCode Pad (создан install-termux.sh)\n'
+  printf '# Ярлык OpenCode Mobile (создан install-termux.sh)\n'
   printf 'exec %s/start.sh\n' "$(quote "$DIR")"
-} >"$SHORTCUTS/OpenCode Pad.sh"
-chmod +x "$SHORTCUTS/OpenCode Pad.sh"
-echo "✓ Ярлык: $SHORTCUTS/OpenCode Pad.sh"
+} >"$SHORTCUTS/OpenCode Mobile.sh"
+chmod +x "$SHORTCUTS/OpenCode Mobile.sh"
+echo "✓ Ярлык: $SHORTCUTS/OpenCode Mobile.sh"
+OLD_SHORTCUT="$SHORTCUTS/OpenCode Pad.sh"
+if [ -f "$OLD_SHORTCUT" ] && grep -q 'создан install-termux.sh' "$OLD_SHORTCUT" 2>/dev/null; then
+  rm -f "$OLD_SHORTCUT"
+fi
 
 # ---------- Фоновая задача Termux:Widget (без браузера) ----------
 {
   printf '#!%s\n' "$TERMUX_BASH"
-  printf '# Фоновый запуск сервера OpenCode Pad (создан install-termux.sh)\n'
+  printf '# Фоновый запуск сервера OpenCode Mobile (создан install-termux.sh)\n'
   if [ -n "$PROOT_DISTRO" ]; then
     printf 'exec "$HOME/.local/bin/opencode-pad-android"\n'
   else
@@ -114,14 +118,18 @@ echo "✓ Ярлык: $SHORTCUTS/OpenCode Pad.sh"
 chmod +x "$TASKS/opencode-pad.sh"
 echo "✓ Фоновая задача: $TASKS/opencode-pad.sh"
 
-# ---------- Команда opencode-pad ----------
-ln -sf "$DIR/start.sh" "$BIN_DIR/opencode-pad"
+# ---------- Команды opencode-mobile и opencode-pad ----------
+for name in opencode-mobile opencode-pad; do
+  ln -sf "$DIR/start.sh" "$BIN_DIR/$name"
+done
 TERMUX_BIN_DIR="${PREFIX:-/data/data/com.termux/files/usr}/bin"
 if [ -d "$TERMUX_BIN_DIR" ] && [ -w "$TERMUX_BIN_DIR" ]; then
-  ln -sf "$DIR/start.sh" "$TERMUX_BIN_DIR/opencode-pad"
-  echo "✓ Команда: opencode-pad ($TERMUX_BIN_DIR/opencode-pad)"
+  for name in opencode-mobile opencode-pad; do
+    ln -sf "$DIR/start.sh" "$TERMUX_BIN_DIR/$name"
+  done
+  echo "✓ Команды: opencode-mobile, opencode-pad ($TERMUX_BIN_DIR/)"
 else
-  echo "✓ Команда: opencode-pad ($BIN_DIR/opencode-pad)"
+  echo "✓ Команды: opencode-mobile, opencode-pad ($BIN_DIR/)"
   case ":${PATH:-}:" in
     *":$BIN_DIR:"*) ;;
     *) echo "  (добавь $BIN_DIR в PATH, если команда не находится)" ;;
@@ -134,7 +142,7 @@ fi
 HOOK="$BIN_DIR/opencode-pad-android"
 {
   printf '#!%s\n' "$TERMUX_BASH"
-  printf '# Managed by OpenCode Pad install-termux.sh\n'
+  printf '# Managed by OpenCode Mobile install-termux.sh\n'
   printf 'export PATH="%s/bin:$HOME/.local/bin:$PATH"\n' "${PREFIX:-/data/data/com.termux/files/usr}"
   printf 'export PAD_PORT="${PAD_PORT:-4719}"\n'
   printf 'export PAD_FOREGROUND=1\n'
@@ -164,7 +172,7 @@ fi
 URL_OPENER="$TERMUX_URL_BIN/termux-url-opener"
 PREV_OPENER="$BIN_DIR/termux-url-opener.previous"
 PREV_REF=""
-if [ -f "$URL_OPENER" ] && ! grep -q 'Managed by OpenCode Pad' "$URL_OPENER" 2>/dev/null; then
+if [ -f "$URL_OPENER" ] && ! grep -q 'Managed by OpenCode Mobile' "$URL_OPENER" 2>/dev/null; then
   cp "$URL_OPENER" "$PREV_OPENER"
   chmod +x "$PREV_OPENER" 2>/dev/null || true
   PREV_REF="$PREV_OPENER"
@@ -174,7 +182,7 @@ elif [ -f "$PREV_OPENER" ]; then
 fi
 {
   printf '#!%s\n' "$TERMUX_BASH"
-  printf '# Managed by OpenCode Pad install-termux.sh\n'
+  printf '# Managed by OpenCode Mobile install-termux.sh\n'
   printf 'HOOK="$HOME/.local/bin/opencode-pad-android"\n'
   printf 'RUN_LOG="$HOME/opencode-pad-run.log"\n'
   printf 'APP_COMPONENT="${PAD_APP_COMPONENT:-ai.opencode.pad/.MainActivity}"\n'
@@ -202,7 +210,7 @@ if [ "$BOOT" = "1" ]; then
   BOOT_SCRIPT="$BOOT_DIR/opencode-pad.sh"
   {
     printf '#!%s\n' "$TERMUX_BASH"
-    printf '# Автозапуск OpenCode Pad после перезагрузки (Termux:Boot или встроенный boot Play-сборки).\n'
+    printf '# Автозапуск OpenCode Mobile после перезагрузки (Termux:Boot или встроенный boot Play-сборки).\n'
     printf 'termux-wake-lock >/dev/null 2>&1 || true\n'
     printf 'nohup "$HOME/.local/bin/opencode-pad-android" >>"$HOME/opencode-pad-run.log" 2>&1 </dev/null &\n'
   } >"$BOOT_SCRIPT"
@@ -212,7 +220,7 @@ fi
 
 echo
 echo "Готово. Дальше:"
-echo "  1. Запусти сервер:  opencode-pad  (или $BIN_DIR/opencode-pad)"
+echo "  1. Запусти сервер:  opencode-mobile  (или $BIN_DIR/opencode-mobile)"
 echo "  2. Открой в браузере: http://127.0.0.1:4719/"
 echo "  3. В меню браузера выбери «Установить приложение» / «На главный экран»."
 if [ "$BOOT" != "1" ]; then
