@@ -34,8 +34,8 @@
 ## Быстрый старт
 
 ```bash
-git clone https://github.com/<ваш-аккаунт>/opencode-pad.git
-cd opencode-pad
+git clone https://github.com/nymos111/Opencode-Mobile.git
+cd Opencode-Mobile
 
 # вариант 1: напрямую
 node server.mjs
@@ -101,7 +101,7 @@ PAD_DIR=~/projects/my-app PAD_PORT=4800 OPENCODE_BIN=/usr/local/bin/opencode nod
 pkg update && pkg install nodejs
 # OpenCode должен быть в PATH (проверь: opencode --version)
 
-cd ~/opencode-pad   # папка с проектом
+cd ~/Opencode-Mobile   # папка с проектом
 chmod +x start.sh ensure-pad.sh install-termux.sh
 ./install-termux.sh          # ярлыки, команда opencode-mobile, хук для APK
 # или

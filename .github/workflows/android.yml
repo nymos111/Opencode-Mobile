@@ -23,12 +23,27 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      # ubuntu-latest уже содержит Android SDK. Если платформы/билд-тулзов нет —
+      # доустанавливаем их через sdkmanager, не полагаясь на внешний action.
+      - name: Ensure Android SDK packages
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using Android SDK: $SDK"
+          if [ ! -d "$SDK/platforms/android-34" ] || [ ! -d "$SDK/build-tools/34.0.0" ]; then
+            SDKM="$(command -v sdkmanager || true)"
+            if [ -z "$SDKM" ]; then
+              SDKM="$(find "$SDK" -type f -name sdkmanager 2>/dev/null | head -n1 || true)"
+            fi
+            if [ -z "$SDKM" ]; then
+              echo "sdkmanager не найден, а SDK-пакеты отсутствуют" >&2
+              exit 1
+            fi
+            yes | "$SDKM" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+            "$SDKM" --sdk_root="$SDK" "platforms;android-34" "build-tools;34.0.0"
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
