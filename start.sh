@@ -153,6 +153,28 @@ find_pad_pid_by_dir() {
   return 1
 }
 
+# PID наших pad-серверов из этого checkout, слушающих именно нужный порт.
+# Несколько экземпляров на разных портах (например, рабочий 4719 и тестовый)
+# не должны убивать друг друга.
+find_pad_pids_on_port() {
+  local want_dir="$1" want_port="$2" p pid cwd cmd port env
+  case "$want_port" in ''|*[!0-9]*) return 0 ;; esac
+  for p in /proc/[0-9]*; do
+    pid="${p#/proc/}"
+    [ "$pid" = "$$" ] && continue
+    cwd="$(readlink "$p/cwd" 2>/dev/null || true)"
+    [ "$cwd" = "$want_dir" ] || continue
+    cmd="$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null || true)"
+    case "$cmd" in *server.mjs*) ;; *) continue ;; esac
+    env="$(tr '\0' '\n' <"$p/environ" 2>/dev/null || true)"
+    port="$(printf '%s\n' "$env" | sed -n 's/^PAD_PORT=//p' | head -n1)"
+    [ -n "$port" ] || port="$(printf '%s\n' "$env" | sed -n 's/^PORT=//p' | head -n1)"
+    [ -n "$port" ] || port=4719
+    [ "$port" = "$want_port" ] || continue
+    printf '%s\n' "$pid"
+  done
+}
+
 # "up" means: our pad server from this exact checkout is answering.
 is_up() {
   local info app
@@ -266,7 +288,11 @@ stop_pad() {
     if [ -n "$pid" ] && [ "$pid" != "$$" ]; then kill "$pid" 2>/dev/null || true; fi
     rm -f "$PIDFILE"
   fi
-  if have pkill; then pkill -f "$DIR/server.mjs" 2>/dev/null || true; fi
+  local leftover
+  for leftover in $(find_pad_pids_on_port "$DIR" "$PORT"); do
+    [ -n "$leftover" ] && [ "$leftover" != "$$" ] || continue
+    kill "$leftover" 2>/dev/null || true
+  done
   wait_down || true
   echo "Pad остановлен."
 }
