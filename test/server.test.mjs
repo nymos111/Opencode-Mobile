@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PKG = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
@@ -97,7 +97,62 @@ test("server serves launcher, PWA assets and API", async (t) => {
 
   const status = await (await fetch(`${base}/api/status`)).json();
   assert.equal(status.running, false);
+  assert.equal(status.cli.available, false);
+  assert.match(status.cli.hint, /OpenCode CLI не найден/);
+
+  const openRes = await fetch(`${base}/api/open`, { method: "POST" });
+  assert.equal(openRes.status, 500);
+  const openErr = await openRes.json();
+  assert.match(openErr.error, /OpenCode CLI не найден/);
 
   const missing = await fetch(`${base}/nope`);
   assert.equal(missing.status, 404);
+});
+
+test("server reports OpenCode v1 as incompatible", async (t) => {
+  if (process.platform === "win32") return t.skip("POSIX shell fixture");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ocpad-v1-"));
+  const fake = path.join(dir, "opencode");
+  writeFileSync(
+    fake,
+    "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 1.17.9; exit 0; fi\necho 'Commands:'\necho '  opencode serve'\nexit 0\n",
+    { mode: 0o755 },
+  );
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [path.join(ROOT, "server.mjs")], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      PAD_PORT: String(port),
+      PAD_HOST: "127.0.0.1",
+      PAD_DIR: ROOT,
+      OPENCODE_BIN: fake,
+      OPENCODE_STATE_FILE: path.join(os.tmpdir(), `opencode-pad-v1-${port}.json`),
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.on("data", (d) => (stderr += d));
+  t.after(() => {
+    if (!child.killed) child.kill("SIGTERM");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  try {
+    await waitFor(`${base}/api/info`);
+  } catch (e) {
+    throw new Error(`server did not start: ${e.message}\n${stderr}`);
+  }
+
+  const status = await (await fetch(`${base}/api/status`)).json();
+  assert.equal(status.cli.available, true);
+  assert.equal(status.cli.compatible, false);
+  assert.equal(status.cli.version, "1.17.9");
+  assert.match(status.cli.hint, /без команды «service»/);
+
+  const openRes = await fetch(`${base}/api/open`, { method: "POST" });
+  assert.equal(openRes.status, 500);
+  const openErr = await openRes.json();
+  assert.match(openErr.error, /OpenCode 1\.17\.9/);
 });

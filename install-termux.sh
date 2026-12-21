@@ -96,7 +96,11 @@ TERMUX_BASH="${PREFIX:-/data/data/com.termux/files/usr}/bin/bash"
 {
   printf '#!%s\n' "$TERMUX_BASH"
   printf '# Ярлык OpenCode Mobile (создан install-termux.sh)\n'
-  printf 'exec %s/start.sh\n' "$(quote "$DIR")"
+  if [ -n "$PROOT_DISTRO" ]; then
+    printf 'exec "$HOME/.local/bin/opencode-mobile"\n'
+  else
+    printf 'exec %s/start.sh\n' "$(quote "$DIR")"
+  fi
 } >"$SHORTCUTS/OpenCode Mobile.sh"
 chmod +x "$SHORTCUTS/OpenCode Mobile.sh"
 echo "✓ Ярлык: $SHORTCUTS/OpenCode Mobile.sh"
@@ -119,14 +123,56 @@ chmod +x "$TASKS/opencode-pad.sh"
 echo "✓ Фоновая задача: $TASKS/opencode-pad.sh"
 
 # ---------- Команды opencode-mobile и opencode-pad ----------
-for name in opencode-mobile opencode-pad; do
-  ln -sf "$DIR/start.sh" "$BIN_DIR/$name"
-done
+# В proot-режиме это обёртки: из Termux они поднимают сервер через хук в proot
+# и открывают браузер. Симлинк на /root/... из Termux не работал бы.
+write_proot_wrapper() {
+  local target="$1"
+  rm -f "$target"
+  {
+    printf '#!%s\n' "$TERMUX_BASH"
+    printf '# OpenCode Mobile (proot «%s», создан install-termux.sh)\n' "$PROOT_DISTRO"
+    printf 'set -euo pipefail\n'
+    printf 'export HOME="${HOME:-/data/data/com.termux/files/home}"\n'
+    printf 'export PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"\n'
+    printf 'export PATH="$PREFIX/bin:$HOME/.local/bin:$PATH"\n'
+    printf 'PORT="${PAD_PORT:-4719}"\n'
+    printf 'URL="http://127.0.0.1:${PORT}/"\n'
+    printf 'LOG="${TMPDIR:-/tmp}/opencode-pad.log"\n'
+    printf 'up() { curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/api/info" >/dev/null 2>&1; }\n'
+    printf 'if ! up; then\n'
+    printf '  HOOK="$HOME/.local/bin/opencode-pad-android"\n'
+    printf '  if [ ! -x "$HOOK" ]; then echo "Хук не найден: $HOOK (перезапусти install-termux.sh)" >&2; exit 1; fi\n'
+    printf '  nohup "$HOOK" >>"$LOG" 2>&1 </dev/null &\n'
+    printf '  for _ in $(seq 1 80); do up && break; sleep 0.25; done\n'
+    printf 'fi\n'
+    printf 'if up; then\n'
+    printf '  if command -v termux-open-url >/dev/null 2>&1; then termux-open-url "$URL" >/dev/null 2>&1 || true; fi\n'
+    printf '  echo "OpenCode Mobile: $URL"\n'
+    printf '  echo "Сервер работает в фоне; не закрывай сессию Termux, пока он нужен."\n'
+    printf 'else\n'
+    printf '  echo "OpenCode Mobile не запустился. Лог: $LOG" >&2\n'
+    printf '  exit 1\n'
+    printf 'fi\n'
+  } >"$target"
+  chmod +x "$target"
+}
+
+install_cmd() {
+  local target_dir="$1"
+  local name
+  for name in opencode-mobile opencode-pad; do
+    if [ -n "$PROOT_DISTRO" ]; then
+      write_proot_wrapper "$target_dir/$name"
+    else
+      ln -sf "$DIR/start.sh" "$target_dir/$name"
+    fi
+  done
+}
+
+install_cmd "$BIN_DIR"
 TERMUX_BIN_DIR="${PREFIX:-/data/data/com.termux/files/usr}/bin"
 if [ -d "$TERMUX_BIN_DIR" ] && [ -w "$TERMUX_BIN_DIR" ]; then
-  for name in opencode-mobile opencode-pad; do
-    ln -sf "$DIR/start.sh" "$TERMUX_BIN_DIR/$name"
-  done
+  install_cmd "$TERMUX_BIN_DIR"
   echo "✓ Команды: opencode-mobile, opencode-pad ($TERMUX_BIN_DIR/)"
 else
   echo "✓ Команды: opencode-mobile, opencode-pad ($BIN_DIR/)"
@@ -134,6 +180,9 @@ else
     *":$BIN_DIR:"*) ;;
     *) echo "  (добавь $BIN_DIR в PATH, если команда не находится)" ;;
   esac
+fi
+if [ -n "$PROOT_DISTRO" ]; then
+  echo "  → команды запускают лаунчер внутри proot «$PROOT_DISTRO»: $PROOT_DIR"
 fi
 
 # ---------- Универсальный хук для APK ----------
@@ -220,6 +269,7 @@ fi
 
 echo
 echo "Готово. Дальше:"
+echo "  0. Проверка:        ./start.sh --doctor"
 echo "  1. Запусти сервер:  opencode-mobile  (или $BIN_DIR/opencode-mobile)"
 echo "  2. Открой в браузере: http://127.0.0.1:4719/"
 echo "  3. В меню браузера выбери «Установить приложение» / «На главный экран»."

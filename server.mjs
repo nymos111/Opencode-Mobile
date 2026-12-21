@@ -31,10 +31,10 @@ const STATE_FILE =
   process.env.OPENCODE_STATE_FILE ||
   path.join(process.env.XDG_STATE_HOME || path.join(HOME, ".local", "state"), "opencode", "service.json");
 
-const exec = (args, timeout = 15000) =>
+const execWith = (bin, args, timeout = 15000) =>
   new Promise((resolve) => {
     execFile(
-      BIN,
+      bin,
       args,
       { cwd: DIR, timeout, env: process.env, maxBuffer: 4 * 1024 * 1024, shell: IS_WIN, windowsHide: true },
       (err, stdout = "", stderr = "") => {
@@ -42,6 +42,7 @@ const exec = (args, timeout = 15000) =>
         resolve({
           ok: !err,
           code: err?.code ?? 0,
+          errno: err?.code === "ENOENT" ? "ENOENT" : "",
           stdout: clean(stdout),
           stderr: clean(stderr),
           error: err ? clean(err.message) : "",
@@ -49,6 +50,68 @@ const exec = (args, timeout = 15000) =>
       },
     );
   });
+
+let resolvedBin = BIN;
+const exec = (args, timeout = 15000) => execWith(resolvedBin, args, timeout);
+
+function binCandidates() {
+  if (process.env.OPENCODE_BIN) return [process.env.OPENCODE_BIN];
+  return [
+    ...new Set([
+      BIN,
+      path.join(HOME, ".opencode", "bin", "opencode"),
+      path.join(HOME, ".local", "bin", "opencode"),
+      "/usr/local/bin/opencode",
+    ]),
+  ];
+}
+
+function isTermux() {
+  return process.platform === "android" || /com\.termux/.test(process.env.PREFIX || "");
+}
+
+function cliHint(cli) {
+  const termux = isTermux()
+    ? " В Termux официальный OpenCode v2 не ставится нативно — запусти лаунчер внутри proot-дистрибутива (см. README, ./install-termux.sh --proot ...)."
+    : "";
+  if (!cli.available) {
+    return (
+      `OpenCode CLI не найден (${BIN}). Установи OpenCode v2: ` +
+      `curl -fsSL https://opencode.ai/v2/install | bash ` +
+      `(или npm install -g @opencode/cli), либо укажи путь в OPENCODE_BIN.${termux}`
+    );
+  }
+  return (
+    `Найден OpenCode ${cli.version || "неизвестной версии"} без команды «service». ` +
+    `Лаунчеру нужен OpenCode v2: curl -fsSL https://opencode.ai/v2/install | bash ` +
+    `(или npm install -g @opencode/cli).${termux}`
+  );
+}
+
+let cliCache = { at: 0, value: null };
+async function detectCli({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && cliCache.value && now - cliCache.at < 30000) return cliCache.value;
+  let best = { available: false, compatible: false, path: null, version: "", error: "" };
+  for (const bin of binCandidates()) {
+    const vr = await execWith(bin, ["--version"], 4000);
+    if (!vr.ok) {
+      if (!best.error) best.error = vr.errno || vr.error || vr.stderr || "not-found";
+      continue;
+    }
+    const version = (`${vr.stdout}\n${vr.stderr}`.match(/\d+\.\d+\.\d+(?:[-+][\w.-]+)?/) || [""])[0];
+    const hr = await execWith(bin, ["service", "--help"], 4000);
+    const help = `${hr.stdout}\n${hr.stderr}`;
+    const hasService = hr.ok && (/service\s+<subcommand>/i.test(help) || /Manage the background server/i.test(help));
+    const major = version ? Number(version.split(".")[0]) : 0;
+    const compatible = hasService && (!major || major >= 2);
+    best = { available: true, compatible, path: bin, version, error: compatible ? "" : "unsupported-cli" };
+    if (compatible) break;
+  }
+  if (best.compatible && best.path) resolvedBin = best.path;
+  cliCache = { at: Date.now(), value: best };
+  return best;
+}
 
 // ---------- OpenCode helpers (fast path via HTTP, CLI fallback) ----------
 
@@ -188,7 +251,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function ensureService() {
   let info = await getInfo({ force: true });
   if (info.running) return { info, started: false };
-  await exec(["service", "start"], 20000);
+  const startRes = await exec(["service", "start"], 20000);
   for (let i = 0; i < 40; i++) {
     await sleep(i < 4 ? 150 : 250);
     const fast = await probeService();
@@ -203,7 +266,16 @@ async function ensureService() {
       if (x.running) return { info: x, started: true };
     }
   }
-  return { info: { running: false }, started: false };
+  const startError = startRes.ok
+    ? ""
+    : (startRes.stderr || startRes.stdout || startRes.error || "")
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(-2)
+        .join(" ")
+        .slice(0, 240);
+  return { info: { running: false }, started: false, startError };
 }
 
 async function mintPairLink() {
@@ -223,10 +295,15 @@ let opening = null;
 function openApp() {
   if (!opening) {
     opening = (async () => {
-      const { info, started } = await ensureService();
+      const cli = await detectCli();
+      if (!cli.available || !cli.compatible) {
+        throw new Error(cliHint(cli));
+      }
+      const { info, started, startError } = await ensureService();
       if (!info.running) {
+        const detail = startError ? ` (${startError})` : "";
         throw new Error(
-          "Сервис OpenCode не запустился. Запусти вручную: opencode service start",
+          `Сервис OpenCode не запустился${detail}. Проверь: ${resolvedBin} service start`,
         );
       }
       const url = await mintPairLink();
@@ -479,8 +556,19 @@ async function refresh(){
     const r=await fetch('/api/status',{cache:'no-store'});
     const j=await r.json();
     const on=!!j.running;
+    const cli=j.cli||{};
+    const cliBad=cli.available===false||cli.compatible===false;
     $('dot').className='dot '+(on?'on':'off');
-    $('st').textContent=on?('Сервис работает'+(j.version?' · v'+j.version:'')):'Сервис не запущен — запущу при нажатии';
+    if(on){
+      $('st').textContent='Сервис работает'+(j.version?' · v'+j.version:'');
+    }else if(cliBad){
+      $('st').textContent=cli.available===false
+        ?'OpenCode CLI не найден'
+        :'Нужен OpenCode v2'+(cli.version?' (найден '+cli.version+')':'');
+      if(cli.hint)$('msg').textContent=cli.hint;
+    }else{
+      $('st').textContent='Сервис не запущен — запущу при нажатии';
+    }
     $('ver').textContent=j.version||'—';
     $('dir').textContent=j.dir||'—';
   }catch(e){
@@ -607,8 +695,15 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (req.method === "GET" && p === "/api/status") {
-      const info = await getInfo();
-      return json(res, 200, { ...info, dir: DIR, host: HOST, port: PORT });
+      const [info, cli] = await Promise.all([getInfo(), detectCli()]);
+      const cliOut = {
+        available: cli.available,
+        compatible: cli.compatible,
+        version: cli.version,
+        path: cli.path,
+      };
+      if (!info.running && (!cli.available || !cli.compatible)) cliOut.hint = cliHint(cli);
+      return json(res, 200, { ...info, dir: DIR, host: HOST, port: PORT, cli: cliOut });
     }
     if (req.method === "POST" && p === "/api/open") {
       try {
@@ -667,4 +762,11 @@ server.listen(PORT, HOST, () => {
   console.log(`OpenCode Mobile: http://${HOST === "0.0.0.0" ? "127.0.0.1" : HOST}:${PORT}`);
   console.log(`Папка: ${DIR}`);
   console.log(`Сервис OpenCode: ${BIN}`);
+  detectCli().then((cli) => {
+    if (!cli.available) {
+      console.log("⚠ OpenCode CLI не найден. Запусти ./start.sh --doctor для диагностики.");
+    } else if (!cli.compatible) {
+      console.log(`⚠ Найден OpenCode ${cli.version || "старой версии"} без команды service (нужен OpenCode v2).`);
+    }
+  });
 });

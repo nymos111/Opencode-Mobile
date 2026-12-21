@@ -27,7 +27,11 @@
 ## Требования
 
 - Node.js 18+ (для `server.mjs`, `start.sh` и тестов).
-- OpenCode CLI в `PATH` (или путь в `OPENCODE_BIN`).
+- OpenCode CLI **v2** в `PATH` (или путь в `OPENCODE_BIN`) — лаунчеру нужны
+  команды `opencode service` и `opencode pair`. OpenCode v1 (например, пакет
+  1.x из репозиториев Termux) не подходит: лаунчер покажет понятную подсказку
+  вместо запуска сервиса. Если `opencode` нет в `PATH`, лаунчер также пробует
+  `~/.opencode/bin/opencode` и `~/.local/bin/opencode`.
 - Для Android-части: Termux (F-Droid/GitHub или Play-сборка), JDK 17 и
   Android SDK только для сборки APK.
 
@@ -68,7 +72,7 @@ npm run check      # синтаксис JS и bash-скриптов
 | `PAD_PORT` | `4719` | порт HTTP-сервера лаунчера |
 | `PAD_HOST` | `127.0.0.1` | адрес прослушивания; `0.0.0.0` — доступ из локальной сети |
 | `PAD_DIR` | текущая папка | рабочая папка OpenCode |
-| `OPENCODE_BIN` | `opencode` | путь к бинарнику OpenCode |
+| `OPENCODE_BIN` | `opencode` | путь к бинарнику OpenCode v2 (если не задан, ищется в `PATH`, затем `~/.opencode/bin/opencode`, `~/.local/bin/opencode`) |
 | `OPENCODE_STATE_FILE` | `~/.local/state/opencode/service.json` | путь к `service.json` сервиса |
 | `XDG_STATE_HOME` | `~/.local/state` | базовая папка состояния, если `OPENCODE_STATE_FILE` не задан |
 | `PAD_FOREGROUND` | — | `1` — `ensure-pad.sh` держит сервер в переднем плане (для APK/proot) |
@@ -88,21 +92,37 @@ PAD_DIR=~/projects/my-app PAD_PORT=4800 OPENCODE_BIN=/usr/local/bin/opencode nod
 ```bash
 ./start.sh               # запустить лаунчер в фоне и открыть браузер
 ./start.sh --once        # без лаунчера: сразу pair и открыть OpenCode
+./start.sh --doctor      # проверить Node.js, OpenCode v2, сервис и pad-сервер
 ./start.sh --status      # проверить, что лаунчер отвечает
 ./start.sh --stop        # остановить лаунчер
 ./start.sh --foreground  # запустить сервер в переднем плане
 ```
 
+`--doctor` удобно запускать первым делом, если что-то не стартует: он покажет,
+найден ли `opencode`, поддерживает ли он команду `service` и что с сервисом.
+
 ## Termux (нативный режим)
 
-Подходит, если `node` и `opencode` установлены прямо в Termux.
+Подходит, если `node` и **OpenCode v2** установлены прямо в Termux.
+Проверь:
+
+```bash
+opencode --version        # должна быть 2.x
+opencode service --help   # должна быть подкоманда start
+```
+
+Пакет `opencode` 1.x из Termux-репозиториев не подходит для лаунчера.
+Официальный установщик OpenCode v2 рассчитан на glibc (Linux), поэтому в
+нативном Termux он обычно не запускается. Если рабочего OpenCode v2 в Termux
+нет, используй раздел [Termux + proot-distro](#termux--proot-distro).
 
 ```bash
 pkg update && pkg install nodejs
-# OpenCode должен быть в PATH (проверь: opencode --version)
+# OpenCode v2 должен быть в PATH (или укажи OPENCODE_BIN=/путь/к/opencode)
 
 cd ~/Opencode-Mobile   # папка с проектом
 chmod +x start.sh ensure-pad.sh install-termux.sh
+./start.sh --doctor          # проверка окружения
 ./install-termux.sh          # ярлыки, команда opencode-mobile, хук для APK
 # или
 ./install-termux.sh --boot   # + автозапуск после перезагрузки
@@ -126,12 +146,17 @@ Termux:Widget на рабочий стол.
 
 ## Termux + proot-distro
 
-Если OpenCode и Node установлены внутри proot-дистрибутива (например, Ubuntu),
-а в Termux их нет:
+Рекомендуемый способ для Termux, если OpenCode v2 и Node установлены внутри
+proot-дистрибутива (например, Ubuntu), а в самом Termux их нет. Официальный
+OpenCode v2 (glibc) нормально работает внутри proot.
 
 ```bash
-# 1. Внутри proot-дистрибутива: клонируй проект, например в /root/opencode-pad
-#    и убедись, что там работают node и opencode.
+# 1. Внутри proot-дистрибутива: клонируй проект, например в /root/opencode-pad,
+#    установи node и OpenCode v2 и проверь:
+#      node --version
+#      opencode --version
+#      opencode service --help
+#    (например: curl -fsSL https://opencode.ai/v2/install | bash)
 
 # 2. В Termux (в папке с этим репозиторием):
 ./install-termux.sh --proot ubuntu --proot-dir /root/opencode-pad
@@ -142,6 +167,12 @@ Termux:Widget на рабочий стол.
 `/root/opencode-pad`). Хук будет запускать `ensure-pad.sh` через
 `proot-distro login <distro> -- bash -lc ...`. Подходит любой дистрибутив,
 установленный через `proot-distro` (не только Ubuntu).
+
+В proot-режиме команды `opencode-mobile` и `opencode-pad` из Termux — это
+обёртки: они поднимают сервер через хук внутри proot, ждут ответа на порту
+4719 и открывают браузер. Из Termux не запускай `./start.sh` из proot-папки
+напрямую (путь `/root/...` из Termux не виден) — используй `opencode-mobile`
+или заходи в дистрибутив: `proot-distro login ubuntu -- /root/opencode-pad/start.sh --doctor`.
 
 ## Android APK
 
@@ -226,7 +257,27 @@ ANDROID_JAR=/path/android.jar D8_JAR=/path/d8.jar ./build-apk.sh
 
 ## Если что-то не так
 
-- «Сервис не запустился» → проверь `opencode service status`, `opencode service restart`.
+### `No command opencode found` или «Сервис OpenCode не запустился»
+
+1. Запусти `./start.sh --doctor` (в том окружении, где запускаешь лаунчер).
+2. Проверь, что CLI найден и это v2:
+   `command -v opencode`, `opencode --version`, `opencode service --help`.
+3. Если `opencode` не найден — установи OpenCode v2:
+   `curl -fsSL https://opencode.ai/v2/install | bash` или
+   `npm install -g @opencode/cli`; либо укажи путь
+   `OPENCODE_BIN=/путь/к/opencode ./start.sh`.
+4. Если `opencode --version` показывает 1.x и нет команды `service` — лаунчеру
+   нужен OpenCode v2. Обнови CLI или запусти проект внутри proot-дистрибутива
+   с OpenCode v2 (см. раздел выше).
+5. В Termux официальный OpenCode v2 (glibc) обычно не запускается нативно —
+   используй `./install-termux.sh --proot ubuntu --proot-dir /root/opencode-pad`
+   и команду `opencode-mobile`.
+6. Если порт 4719 уже занят старым/неправильным сервером (например, запущенным
+   из нативного Termux без OpenCode v2), останови его: `./start.sh --stop` в
+   том окружении или `pkill -f server.mjs`, затем запусти заново.
+
+Другое:
+
 - Не открывается ссылка пары → проверь `opencode pair` вручную.
 - Лог лаунчера: `${TMPDIR:-/tmp}/opencode-pad.log`.
 - Лог запуска из APK: `~/opencode-pad-run.log`.
@@ -241,9 +292,11 @@ MIT — см. [LICENSE](LICENSE).
 
 **OpenCode Mobile** is a tiny zero-dependency Node.js PWA launcher for OpenCode.
 It serves a local page (default `http://127.0.0.1:4719/`), starts the OpenCode
-service if needed, mints a pair link and opens the web UI. It works on Linux,
+v2 service if needed, mints a pair link and opens the web UI. It works on Linux,
 macOS, Windows (via `node server.mjs`), Termux, and Android via an optional
-WebView APK. `./install-termux.sh` sets up Termux shortcuts, a universal
+WebView APK. `./start.sh --doctor` checks Node.js and OpenCode v2 compatibility
+(`opencode service` / `opencode pair` are required; OpenCode v1 is not enough).
+`./install-termux.sh` sets up Termux shortcuts, a universal
 `opencode-pad-android` hook (native Termux or any `proot-distro`), and a
 `termux-url-opener` trigger used by the APK. Build the APK with Gradle or
 `android/build-apk.sh`; CI builds it automatically. Defaults to loopback only
