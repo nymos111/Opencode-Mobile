@@ -18,7 +18,20 @@
 # proot-distro и этот дистрибутив.
 set -euo pipefail
 
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir() {
+  local src="$1" dir link
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    link="$(readlink "$src")"
+    case "$link" in
+      /*) src="$link" ;;
+      *) src="$dir/$link" ;;
+    esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+
+DIR="$(script_dir "${BASH_SOURCE[0]}")"
 HOME_DIR="${HOME:?HOME не задан}"
 SHORTCUTS="$HOME_DIR/.shortcuts"
 TASKS="$SHORTCUTS/tasks"
@@ -51,6 +64,12 @@ EOF
 
 die() { echo "Ошибка: $*" >&2; exit 1; }
 quote() { printf '%q' "$1"; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+is_termux() {
+  local p="${PREFIX:-}"
+  [ "$p" != "${p#*com.termux}" ] || [ -n "${TERMUX_VERSION:-}" ]
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -89,8 +108,39 @@ chmod +x "$DIR/start.sh" "$DIR/ensure-pad.sh" 2>/dev/null || true
 mkdir -p "$SHORTCUTS" "$TASKS" "$BIN_DIR" "$TERMUX_URL_BIN"
 
 # shebang для скриптов, которые Termux запускает напрямую (без proot)
-TERMUX_BASH="${PREFIX:-/data/data/com.termux/files/usr}/bin/bash"
-[ -x "$TERMUX_BASH" ] || TERMUX_BASH="/usr/bin/env bash"
+if [ -n "${PREFIX:-}" ] && [ -x "$PREFIX/bin/bash" ]; then
+  TERMUX_BASH="$PREFIX/bin/bash"
+elif [ -x /data/data/com.termux/files/usr/bin/bash ]; then
+  TERMUX_BASH=/data/data/com.termux/files/usr/bin/bash
+else
+  TERMUX_BASH="/usr/bin/env bash"
+fi
+
+# APK запускает команды в Termux через RUN_COMMAND — для этого Termux требует
+# allow-external-apps=true в ~/.termux/termux.properties. Включаем идемпотентно.
+ensure_termux_properties() {
+  is_termux || return 0
+  local props_dir="$HOME_DIR/.termux"
+  local props="$props_dir/termux.properties"
+  local backup="$props_dir/termux.properties.pre-opencode-mobile"
+  mkdir -p "$props_dir"
+  if [ -f "$props" ] && grep -qE '^[[:space:]]*allow-external-apps[[:space:]]*=' "$props"; then
+    if grep -qE '^[[:space:]]*allow-external-apps[[:space:]]*=[[:space:]]*true[[:space:]]*$' "$props"; then
+      echo "✓ Termux: allow-external-apps уже включён"
+      return 0
+    fi
+    [ -f "$backup" ] || cp "$props" "$backup" 2>/dev/null || true
+    sed -i -E 's|^[[:space:]]*allow-external-apps[[:space:]]*=.*|allow-external-apps=true|' "$props"
+  else
+    if [ -f "$props" ] && [ -s "$props" ] && [ "$(tail -c 1 "$props" 2>/dev/null | wc -l)" -eq 0 ]; then
+      printf '\n' >>"$props"
+    fi
+    printf 'allow-external-apps=true\n' >>"$props"
+  fi
+  if have termux-reload-settings; then termux-reload-settings >/dev/null 2>&1 || true; fi
+  echo "✓ Termux: allow-external-apps=true (автозапуск из APK)"
+}
+ensure_termux_properties
 
 # ---------- Ярлык Termux:Widget (открывает браузер) ----------
 {
@@ -138,12 +188,12 @@ write_proot_wrapper() {
     printf 'PORT="${PAD_PORT:-4719}"\n'
     printf 'URL="http://127.0.0.1:${PORT}/"\n'
     printf 'LOG="${TMPDIR:-/tmp}/opencode-pad.log"\n'
-    printf 'up() { curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/api/info" >/dev/null 2>&1; }\n'
+    printf 'up() { curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/api/info" 2>/dev/null | grep -qF %s; }\n' "$(quote "\"app\":\"$PROOT_DIR\"")"
     printf 'if ! up; then\n'
     printf '  HOOK="$HOME/.local/bin/opencode-pad-android"\n'
     printf '  if [ ! -x "$HOOK" ]; then echo "Хук не найден: $HOOK (перезапусти install-termux.sh)" >&2; exit 1; fi\n'
     printf '  nohup "$HOOK" >>"$LOG" 2>&1 </dev/null &\n'
-    printf '  for _ in $(seq 1 80); do up && break; sleep 0.25; done\n'
+    printf '  for _ in $(seq 1 160); do up && break; sleep 0.25; done\n'
     printf 'fi\n'
     printf 'if up; then\n'
     printf '  if command -v termux-open-url >/dev/null 2>&1; then termux-open-url "$URL" >/dev/null 2>&1 || true; fi\n'
@@ -170,8 +220,8 @@ install_cmd() {
 }
 
 install_cmd "$BIN_DIR"
-TERMUX_BIN_DIR="${PREFIX:-/data/data/com.termux/files/usr}/bin"
-if [ -d "$TERMUX_BIN_DIR" ] && [ -w "$TERMUX_BIN_DIR" ]; then
+TERMUX_BIN_DIR="${PREFIX:-}/bin"
+if [ -n "${PREFIX:-}" ] && [ -d "$TERMUX_BIN_DIR" ] && [ -w "$TERMUX_BIN_DIR" ]; then
   install_cmd "$TERMUX_BIN_DIR"
   echo "✓ Команды: opencode-mobile, opencode-pad ($TERMUX_BIN_DIR/)"
 else
@@ -269,7 +319,11 @@ fi
 
 echo
 echo "Готово. Дальше:"
-echo "  0. Проверка:        ./start.sh --doctor"
+if [ -n "$PROOT_DISTRO" ]; then
+  echo "  0. Проверка:        proot-distro login $(quote "$PROOT_DISTRO") -- $(quote "$PROOT_DIR/start.sh") --doctor"
+else
+  echo "  0. Проверка:        ./start.sh --doctor"
+fi
 echo "  1. Запусти сервер:  opencode-mobile  (или $BIN_DIR/opencode-mobile)"
 echo "  2. Открой в браузере: http://127.0.0.1:4719/"
 echo "  3. В меню браузера выбери «Установить приложение» / «На главный экран»."

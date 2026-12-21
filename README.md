@@ -133,6 +133,8 @@ chmod +x start.sh ensure-pad.sh install-termux.sh
 - `~/.local/bin/opencode-mobile` и `opencode-pad` (и `$PREFIX/bin/...` в Termux) —
   команды, запускающие `start.sh` (`opencode-pad` оставлена для совместимости);
 - `~/.local/bin/opencode-pad-android` — универсальный хук для APK;
+- `~/.termux/termux.properties` — включает `allow-external-apps=true`
+  (нужно Termux, чтобы APK мог запускать хук через `RUN_COMMAND`);
 - `~/.shortcuts/OpenCode Mobile.sh` — ярлык Termux:Widget (открывает браузер);
 - `~/.shortcuts/tasks/opencode-pad.sh` — фоновая задача Termux:Widget;
 - `~/bin/termux-url-opener` — обработчик триггера `https://opencode.pad/start`
@@ -192,8 +194,18 @@ APK — тонкая WebView-обёртка над `http://127.0.0.1:4719/`:
    в `~/opencode-pad-run.log`.
 
 **Перед использованием APK** один раз выполни `./install-termux.sh` в Termux
-(с `--proot ...`, если используешь proot). Порт APK фиксирован на `4719`
-(константы `PAD_URL`/`PING_URL` в `MainActivity.java`).
+(с `--proot ...`, если используешь proot). Установщик сам включает
+`allow-external-apps=true` в `~/.termux/termux.properties` и перезагружает
+настройки Termux. Если Termux старый и не подхватил настройку, сделай вручную:
+
+```bash
+echo 'allow-external-apps=true' >> ~/.termux/termux.properties
+termux-reload-settings
+```
+
+Порт APK фиксирован на `4719` (константы `PAD_URL`/`PING_URL` в
+`MainActivity.java`). Если `RUN_COMMAND` не сработал, APK через ~14 секунд
+автоматически пробует запасной путь через `termux-url-opener`.
 
 ### Сборка APK
 
@@ -273,8 +285,12 @@ ANDROID_JAR=/path/android.jar D8_JAR=/path/d8.jar ./build-apk.sh
    используй `./install-termux.sh --proot ubuntu --proot-dir /root/opencode-pad`
    и команду `opencode-mobile`.
 6. Если порт 4719 уже занят старым/неправильным сервером (например, запущенным
-   из нативного Termux без OpenCode v2), останови его: `./start.sh --stop` в
-   том окружении или `pkill -f server.mjs`, затем запусти заново.
+   из нативного Termux без OpenCode v2), установщик и `start.sh` сами заменят
+   его на нужный экземпляр. При необходимости можно остановить вручную:
+   `./start.sh --stop` или `pkill -f server.mjs`, затем запустить заново.
+7. APK запускает лаунчер, но сервер не поднимается — проверь
+   `allow-external-apps=true` в `~/.termux/termux.properties` и выполни
+   `termux-reload-settings` (обычно `./install-termux.sh` уже сделал это сам).
 
 Другое:
 
@@ -297,8 +313,9 @@ macOS, Windows (via `node server.mjs`), Termux, and Android via an optional
 WebView APK. `./start.sh --doctor` checks Node.js and OpenCode v2 compatibility
 (`opencode service` / `opencode pair` are required; OpenCode v1 is not enough).
 `./install-termux.sh` sets up Termux shortcuts, a universal
-`opencode-pad-android` hook (native Termux or any `proot-distro`), and a
-`termux-url-opener` trigger used by the APK. Build the APK with Gradle or
+`opencode-pad-android` hook (native Termux or any `proot-distro`), enables
+Termux `allow-external-apps`, and sets up the `termux-url-opener` trigger used
+by the APK. Build the APK with Gradle or
 `android/build-apk.sh`; CI builds it automatically. Defaults to loopback only
 and has no authentication, so don't expose it to untrusted networks. MIT
 licensed.

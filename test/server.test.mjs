@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PKG = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
@@ -67,7 +67,10 @@ test("server serves launcher, PWA assets and API", async (t) => {
   const info = await (await fetch(`${base}/api/info`)).json();
   assert.equal(info.name, "opencode-mobile");
   assert.equal(info.version, PKG.version.replace(/\.0$/, ""));
+  assert.equal(info.app, ROOT);
   assert.equal(info.dir, ROOT);
+  assert.equal(typeof info.pid, "number");
+  assert.ok(info.pid > 0);
 
   const pageRes = await fetch(`${base}/`);
   assert.equal(pageRes.status, 200);
@@ -155,4 +158,67 @@ test("server reports OpenCode v1 as incompatible", async (t) => {
   assert.equal(openRes.status, 500);
   const openErr = await openRes.json();
   assert.match(openErr.error, /OpenCode 1\.17\.9/);
+});
+
+test("start.sh follows symlinks and replaces a stale pad server", async (t) => {
+  if (process.platform === "win32") return t.skip("POSIX shell");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "ocpad-stale-"));
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  writeFileSync(
+    path.join(dir, "server.mjs"),
+    "import http from 'node:http';\n" +
+      "const port=Number(process.env.PORT);\n" +
+      "const dir=process.cwd();\n" +
+      "http.createServer((req,res)=>{res.writeHead(200,{'content-type':'application/json'});" +
+      "res.end(JSON.stringify({name:'opencode-mobile',version:'1.0',app:'/stale',dir,host:'127.0.0.1',port}));" +
+      "}).listen(port,'127.0.0.1');\n",
+  );
+  const stale = spawn(process.execPath, ["server.mjs"], {
+    cwd: dir,
+    env: { ...process.env, PORT: String(port) },
+    stdio: "ignore",
+  });
+  const staleExited = new Promise((resolve) => stale.once("exit", () => resolve(true)));
+  await waitFor(`${base}/api/info`);
+
+  const link = path.join(dir, "opencode-mobile");
+  symlinkSync(path.join(ROOT, "start.sh"), link);
+  const env = {
+    ...process.env,
+    PAD_PORT: String(port),
+    PAD_HOST: "127.0.0.1",
+    OPENCODE_BIN: path.join(dir, "missing-opencode"),
+    TMPDIR: dir,
+    BROWSER: "true",
+  };
+  const run = (args) =>
+    spawnSync("bash", [link, ...args], { env, encoding: "utf8", timeout: 25000 });
+
+  t.after(() => {
+    try {
+      run(["--stop"]);
+    } catch {}
+    try {
+      stale.kill("SIGKILL");
+    } catch {}
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const res = run([]);
+  assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
+
+  const info = await (await fetch(`${base}/api/info`)).json();
+  assert.equal(info.app, ROOT);
+  assert.equal(info.dir, ROOT);
+  assert.notEqual(info.pid, stale.pid);
+  const exited = await Promise.race([
+    staleExited,
+    new Promise((resolve) => setTimeout(() => resolve(false), 2000)),
+  ]);
+  assert.equal(exited, true, "stale pad server should be stopped");
+
+  const status = run(["--status"]);
+  assert.equal(status.status, 0, status.stderr);
+  assert.match(status.stdout, new RegExp(`"app":"${ROOT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`));
 });

@@ -17,11 +17,13 @@ import http from "node:http";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
 const PORT = Number(process.env.PAD_PORT || process.env.PORT || 4719);
 const HOST = process.env.PAD_HOST || "127.0.0.1";
 const BIN = process.env.OPENCODE_BIN || "opencode";
+const APP_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.PAD_DIR || process.cwd();
 const HOME = process.env.HOME || os.homedir();
 const ANSI = /\x1b\[[0-9;]*[a-zA-Z]/g;
@@ -251,8 +253,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function ensureService() {
   let info = await getInfo({ force: true });
   if (info.running) return { info, started: false };
-  const startRes = await exec(["service", "start"], 20000);
-  for (let i = 0; i < 40; i++) {
+  // Запускаем CLI и одновременно опрашиваем сервис: некоторые версии
+  // `opencode service start` не возвращают управление, хотя сервер уже поднят.
+  let startRes = null;
+  const startPromise = exec(["service", "start"], 20000).then((r) => {
+    startRes = r;
+    return r;
+  });
+  for (let i = 0; i < 80; i++) {
     await sleep(i < 4 ? 150 : 250);
     const fast = await probeService();
     if (fast) {
@@ -261,11 +269,12 @@ async function ensureService() {
     }
     // Если сервис не пишет service.json (нестандартный запуск/старая версия) —
     // изредка проверяем через CLI, но не на каждом шаге.
-    if ((i === 1 || i === 10 || i === 24) && !readServiceState()) {
+    if ((i === 1 || i === 10 || i === 24 || i === 50) && !readServiceState()) {
       const x = await getInfo({ force: true });
       if (x.running) return { info: x, started: true };
     }
   }
+  startRes = startRes || (await startPromise);
   const startError = startRes.ok
     ? ""
     : (startRes.stderr || startRes.stdout || startRes.error || "")
@@ -548,7 +557,7 @@ details p,details ol{font-size:13px;color:var(--mut);padding-left:18px}
 </div>
 <script>
 const $=id=>document.getElementById(id);
-let busy=false,inFlight=false;
+let busy=false,inFlight=false,cliBad=false;
 async function refresh(){
   if(inFlight||busy)return;
   inFlight=true;
@@ -557,17 +566,19 @@ async function refresh(){
     const j=await r.json();
     const on=!!j.running;
     const cli=j.cli||{};
-    const cliBad=cli.available===false||cli.compatible===false;
+    cliBad=cli.available===false||cli.compatible===false;
     $('dot').className='dot '+(on?'on':'off');
     if(on){
       $('st').textContent='Сервис работает'+(j.version?' · v'+j.version:'');
+      $('msg').textContent='';
     }else if(cliBad){
       $('st').textContent=cli.available===false
         ?'OpenCode CLI не найден'
         :'Нужен OpenCode v2'+(cli.version?' (найден '+cli.version+')':'');
-      if(cli.hint)$('msg').textContent=cli.hint;
+      $('msg').textContent=cli.hint||'';
     }else{
       $('st').textContent='Сервис не запущен — запущу при нажатии';
+      $('msg').textContent='';
     }
     $('ver').textContent=j.version||'—';
     $('dir').textContent=j.dir||'—';
@@ -576,7 +587,7 @@ async function refresh(){
     $('st').textContent='Сервер лаунчера недоступен';
   }finally{
     inFlight=false;
-    $('go').disabled=busy;
+    $('go').disabled=busy||cliBad;
   }
 }
 async function openApp(){
@@ -599,9 +610,10 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();
 let installEvt=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;$('banner').style.display='flex';});
 $('installBtn').addEventListener('click',async()=>{
-  if(!installEvt){$('banner').style.display='none';return;}
+  if(!installEvt){$('banner').style.display='none';try{localStorage.setItem('banner-off','1')}catch(e){}return;}
   try{installEvt.prompt();await installEvt.userChoice;}catch(e){}
   installEvt=null;$('banner').style.display='none';
+  try{localStorage.setItem('banner-off','1')}catch(e){}
 });
 if(matchMedia('(display-mode: standalone)').matches===false && !window.navigator.standalone){
   if(!localStorage.getItem('banner-off'))$('banner').style.display='flex';
@@ -727,9 +739,11 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         name: "opencode-mobile",
         version: VERSION,
+        app: APP_DIR,
         dir: DIR,
         host: HOST,
         port: PORT,
+        pid: process.pid,
       });
     }
     res.writeHead(404, {

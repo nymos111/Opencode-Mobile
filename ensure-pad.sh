@@ -6,10 +6,25 @@
 
 set -uo pipefail
 
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+script_dir() {
+  local src="$1" dir link
+  while [ -L "$src" ]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd)"
+    link="$(readlink "$src")"
+    case "$link" in
+      /*) src="$link" ;;
+      *) src="$dir/$link" ;;
+    esac
+  done
+  cd -P "$(dirname "$src")" && pwd
+}
+
+DIR="$(script_dir "${BASH_SOURCE[0]}")"
 PORT="${PAD_PORT:-4719}"
 LOG="${TMPDIR:-/tmp}/opencode-pad.log"
 PIDFILE="${TMPDIR:-/tmp}/opencode-pad.pid"
+
+have() { command -v "$1" >/dev/null 2>&1; }
 
 file_size() {
   if [ -f "$1" ]; then
@@ -26,18 +41,83 @@ if [ ! -x /usr/bin/node ] && [ -d "$TERMUX_PREFIX/bin" ]; then
   export PATH="$TERMUX_PREFIX/bin:${HOME:-/data/data/com.termux/files/home}/.local/bin:$PATH"
 fi
 
-is_up() {
-  if command -v curl >/dev/null 2>&1; then
-    curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/api/info" >/dev/null 2>&1
-  elif command -v node >/dev/null 2>&1; then
-    node -e "fetch('http://127.0.0.1:${PORT}/api/info').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1
-  else
-    return 1
+pad_info() {
+  if have curl; then
+    curl -fsS --max-time 2 "http://127.0.0.1:${PORT}/api/info" 2>/dev/null || true
+  elif have node; then
+    node -e "fetch('http://127.0.0.1:${PORT}/api/info').then(r=>r.ok?r.text():'').then(t=>process.stdout.write(t)).catch(()=>{})" 2>/dev/null || true
   fi
 }
 
-# Уже работает?
+json_field() {
+  local json="$1" key="$2"
+  printf '%s' "$json" | sed -n 's/.*"'"$key"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1 || true
+}
+
+pad_alive() {
+  local info
+  info="$(pad_info)"
+  [ -n "$info" ] || return 1
+  printf '%s' "$info" | grep -qE '"name"[[:space:]]*:[[:space:]]*"opencode-mobile"'
+}
+
+pad_pid() {
+  local info
+  info="$(pad_info)"
+  [ -n "$info" ] || return 1
+  printf '%s' "$info" | sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n1 || true
+}
+
+# Наш сервер с этим же путём проекта уже работает?
+is_up() {
+  local info app
+  info="$(pad_info)"
+  [ -n "$info" ] || return 1
+  printf '%s' "$info" | grep -qE '"name"[[:space:]]*:[[:space:]]*"opencode-mobile"' || return 1
+  app="$(json_field "$info" app)"
+  [ -n "$app" ] && [ "$app" = "$DIR" ]
+}
+
 is_up && exit 0
+
+# Старые версии pad-сервера не отдавали pid в /api/info — ищем процесс
+# по рабочей папке из /api/info и имени server.mjs.
+find_pad_pid_by_dir() {
+  local want="$1" p pid cwd cmd
+  [ -n "$want" ] || return 1
+  for p in /proc/[0-9]*; do
+    pid="${p#/proc/}"
+    [ "$pid" = "$$" ] && continue
+    cwd="$(readlink "$p/cwd" 2>/dev/null || true)"
+    [ "$cwd" = "$want" ] || continue
+    cmd="$(tr '\0' ' ' <"$p/cmdline" 2>/dev/null || true)"
+    case "$cmd" in
+      *server.mjs*) printf '%s' "$pid"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# Порт занят устаревшим/чужим pad-сервером (например, из нативного Termux без
+# OpenCode v2)? Останавливаем его, иначе наш сервер не сможет занять порт.
+if pad_alive; then
+  pid="$(pad_pid || true)"
+  if [ -z "$pid" ]; then
+    pid="$(find_pad_pid_by_dir "$(json_field "$(pad_info)" dir)" || true)"
+  fi
+  if [ -n "$pid" ] && [ "$pid" != "$$" ]; then
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; fi
+  fi
+  for _ in $(seq 1 30); do
+    pad_alive || break
+    sleep 0.1
+  done
+fi
 
 # PAD_FOREGROUND=1: держим процесс в переднем плане, чтобы proot-сессия
 # (с --kill-on-exit) не убила сервер. Так лаунчер запускает APK через Termux.

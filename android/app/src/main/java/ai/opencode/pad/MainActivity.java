@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     private boolean offlineShown = false;
     private boolean autoStarted = false;
     private boolean triggered = false;
+    private boolean urlOpenerTried = false;
     private boolean checking = false;
     private boolean padError = false;
     private int attempts = 0;
@@ -322,6 +323,7 @@ public class MainActivity extends Activity {
      * TermuxFileReceiverActivity, который запускает ~/bin/termux-url-opener.
      */
     private void triggerViaUrlOpener() {
+        urlOpenerTried = true;
         Intent i = new Intent(Intent.ACTION_SEND);
         i.setType("text/plain");
         i.putExtra(Intent.EXTRA_TEXT, TRIGGER_URL);
@@ -405,6 +407,18 @@ public class MainActivity extends Activity {
             return;
         }
         attempts++;
+        // RUN_COMMAND может молча не сработать (например, в Termux выключен
+        // allow-external-apps). Через ~14 секунд пробуем запасной путь через
+        // termux-url-opener, если он доступен.
+        if (attempts == 24 && !urlOpenerTried && hasRunCommand() && hasFileReceiver()
+                && checkSelfPermission(TERMUX_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+            log("RUN_COMMAND не ответил — пробую termux-url-opener");
+            try {
+                triggerViaUrlOpener();
+            } catch (Throwable e) {
+                log("termux-url-opener не сработал: " + e.getMessage());
+            }
+        }
         if (attempts == 1 || attempts % 8 == 0) {
             int sec = (int) Math.round(attempts * 0.7);
             status("Жду сервер… " + sec + " с");
@@ -483,6 +497,7 @@ public class MainActivity extends Activity {
             ui.post(new Runnable() {
                 @Override public void run() {
                     autoStarted = true;
+                    urlOpenerTried = false;
                     startServer(true);
                 }
             });
@@ -494,6 +509,7 @@ public class MainActivity extends Activity {
                 @Override public void run() {
                     attempts = 0;
                     triggered = false;
+                    urlOpenerTried = false;
                     offlineShown = false;
                     loadedPad = false;
                     if (web != null) web.loadUrl(PAD_URL);
